@@ -3,15 +3,8 @@ import shutil
 import numpy as np
 import pytest
 
-from spikeinterface.core import generate_ground_truth_recording, create_sorting_analyzer
+from spikeinterface.core import NumpySorting, generate_ground_truth_recording, create_sorting_analyzer
 from spikeinterface.exporters import export_to_phy
-
-from spikeinterface.exporters.tests.common import (
-    make_sorting_analyzer,
-    sorting_analyzer_dense_for_export,
-    sorting_analyzer_sparse_for_export,
-    sorting_analyzer_with_group_for_export,
-)
 
 
 def test_export_to_phy_dense(sorting_analyzer_dense_for_export, create_cache_folder):
@@ -155,6 +148,30 @@ def test_export_to_phy_metrics(sorting_analyzer_sparse_for_export, create_cache_
         assert not (output_folder / f"cluster_{col_name}.tsv").is_file()
 
 
+def test_export_to_phy_empty_unit(tmp_path):
+    recording, sorting = generate_ground_truth_recording(durations=[10.0], num_channels=8, num_units=3, seed=2205)
+    spike_trains = {"empty": np.array([], dtype="int64")}
+    spike_trains.update({unit_id: sorting.get_unit_spike_train(unit_id) for unit_id in sorting.unit_ids})
+    sorting = NumpySorting.from_unit_dict([spike_trains], recording.sampling_frequency)
+    sorting.set_property("group", np.arange(4))
+    sorting_analyzer = create_sorting_analyzer(sorting, recording, format="memory", sparse=False)
+    sorting_analyzer.compute(["random_spikes", "waveforms", "templates"])
+
+    output_folder = tmp_path / "phy_output"
+    with pytest.warns(UserWarning, match="Empty units have been removed"):
+        export_to_phy(sorting_analyzer, output_folder, compute_pc_features=True, compute_amplitudes=True, n_jobs=1)
+
+    # each exported spike must point to its own unit
+    spike_clusters = np.load(output_folder / "spike_clusters.npy")[:, 0]
+    exported_ids = np.loadtxt(output_folder / "cluster_si_unit_ids.tsv", dtype=str, skiprows=1, usecols=1)
+    expected_ids = sorting.unit_ids[sorting.to_spike_vector()["unit_index"]]
+    assert np.array_equal(exported_ids[spike_clusters], expected_ids)
+
+    exported_groups = np.loadtxt(output_folder / "cluster_channel_group.tsv", dtype=int, skiprows=1, usecols=1)
+    assert np.array_equal(exported_groups, [1, 2, 3])
+    assert np.load(output_folder / "similar_templates.npy").shape == (3, 3)
+
+
 def _check_spikes_subset_files(output_folder, sorting_analyzer):
     spikes_file = output_folder / "_phy_spikes_subset.spikes.npy"
     channels_file = output_folder / "_phy_spikes_subset.channels.npy"
@@ -286,13 +303,3 @@ def test_export_to_phy_add_waveforms_missing_extension(create_cache_folder):
     assert not (output_folder / "_phy_spikes_subset.spikes.npy").is_file()
     assert not (output_folder / "_phy_spikes_subset.channels.npy").is_file()
     assert not (output_folder / "_phy_spikes_subset.waveforms.npy").is_file()
-
-
-if __name__ == "__main__":
-    sorting_analyzer_sparse = make_sorting_analyzer(sparse=True)
-    sorting_analyzer_group = make_sorting_analyzer(sparse=False, with_group=True)
-    sorting_analyzer_dense = make_sorting_analyzer(sparse=False)
-
-    test_export_to_phy_dense(sorting_analyzer_dense)
-    test_export_to_phy_sparse(sorting_analyzer_sparse)
-    test_export_to_phy_by_property(sorting_analyzer_group)

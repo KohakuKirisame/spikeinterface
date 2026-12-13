@@ -9,6 +9,9 @@ from spikeinterface.core import get_closest_channels
 from spikeinterface.core.baserecording import BaseRecording
 
 from .filter import fix_dtype
+from spikeinterface.core.numerics import row_median
+
+NUM_SAMPLES_PER_BLOCK = 1024
 
 
 class CommonReferenceRecording(BasePreprocessor):
@@ -139,13 +142,13 @@ class CommonReferenceRecording(BasePreprocessor):
                 if np.isscalar(ref_channel_ids):
                     ref_channel_ids = [ref_channel_ids]
                 else:
-                    assert (
-                        len(ref_channel_ids) == 1
-                    ), "'ref_channel_ids' with no 'groups' must be a single channel id or a list of one element"
+                    assert len(ref_channel_ids) == 1, (
+                        "'ref_channel_ids' with no 'groups' must be a single channel id or a list of one element"
+                    )
                 ref_channel_ids = np.asarray(ref_channel_ids)
-                assert np.all(
-                    [ch in recording.channel_ids for ch in ref_channel_ids]
-                ), "Some 'ref_channel_ids' are wrong!"
+                assert np.all([ch in recording.channel_ids for ch in ref_channel_ids]), (
+                    "Some 'ref_channel_ids' are wrong!"
+                )
         elif reference == "local":
             assert groups is None, "With 'local' CAR, the group option should not be used."
             closest_inds, dist = get_closest_channels(recording)
@@ -244,14 +247,24 @@ class CommonReferenceRecordingSegment(BasePreprocessorSegment):
         self.local_kernel = local_kernel
         self.temp = None
         self.dtype = dtype
-        self.operator_func = np.mean if self.operator == "average" else np.median
+        self.operator_func = np.mean if self.operator == "average" else _median
 
     def get_traces(self, start_frame, end_frame, channel_indices):
+        # We need all the channels to calculate the reference
+        traces = self.parent_recording_segment.get_traces(start_frame, end_frame, slice(None))
+
+        # The reference of a sample only uses the channels at that sample, so the samples can be processed in
+        # blocks. This keeps the float copies made while re-referencing the size of a block instead of the chunk.
+        num_channels = np.arange(traces.shape[1])[channel_indices].size
+        re_referenced_traces = np.empty((traces.shape[0], num_channels), dtype=self.dtype)
+        for block_start in range(0, traces.shape[0], NUM_SAMPLES_PER_BLOCK):
+            block = slice(block_start, block_start + NUM_SAMPLES_PER_BLOCK)
+            re_referenced_traces[block] = self._re_reference(traces[block], channel_indices)
+        return re_referenced_traces
+
+    def _re_reference(self, traces, channel_indices):
         # Let's do the case with group_indices equal None as that is easy
         if self.group_indices is None:
-            # We need all the channels to calculate the reference
-            traces = self.parent_recording_segment.get_traces(start_frame, end_frame, slice(None))
-
             if self.reference == "global":
                 if self.ref_channel_indices is None:
                     shift = self.operator_func(traces, axis=1, keepdims=True)
@@ -284,9 +297,6 @@ class CommonReferenceRecordingSegment(BasePreprocessorSegment):
 
         # Then the old implementation for backwards compatibility that supports grouping
         else:
-            # need input trace
-            traces = self.parent_recording_segment.get_traces(start_frame, end_frame, slice(None))
-
             sliced_channel_indices = np.arange(traces.shape[1])
             if channel_indices is not None:
                 sliced_channel_indices = sliced_channel_indices[channel_indices]
@@ -341,6 +351,12 @@ class CommonReferenceRecordingSegment(BasePreprocessorSegment):
                 selected_channels.append(selected_indices)
                 group_indices.append(group_index)
         return zip(group_indices, selected_channels, group_channels)
+
+
+def _median(traces, axis, keepdims=False):
+    assert axis == 1
+    median = row_median(traces)
+    return median if keepdims else median[:, 0]
 
 
 common_reference = define_function_handling_dict_from_class(

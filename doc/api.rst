@@ -11,8 +11,6 @@ spikeinterface.core
         :inherited-members:
     .. autoclass:: BaseSorting
         :members:
-    .. autoclass:: BaseSnippets
-        :members:
     .. autoclass:: BaseEvent
         :members:
     .. autoclass:: SortingAnalyzer
@@ -28,10 +26,8 @@ spikeinterface.core
     .. autoclass:: BinaryRecordingExtractor
     .. autoclass:: BinaryFolderRecording
     .. autoclass:: NumpyFolderSorting
-    .. autoclass:: NpyFolderSnippets
     .. autoclass:: NumpyRecording
     .. autoclass:: NumpySorting
-    .. autoclass:: NumpySnippets
     .. autoclass:: AppendSegmentRecording
     .. autoclass:: ConcatenateSegmentRecording
     .. autoclass:: SelectSegmentRecording
@@ -137,6 +133,7 @@ Non-NEO-based
     .. autofunction:: read_bids
     .. autofunction:: read_cbin_ibl
     .. autofunction:: read_combinato
+    .. autofunction:: read_cortiq
     .. autofunction:: read_ibl_recording
     .. autofunction:: read_hdsort
     .. autofunction:: read_herdingspikes
@@ -197,6 +194,7 @@ spikeinterface.preprocessing
     .. autofunction:: detect_saturation_periods
     .. autofunction:: detect_and_remove_artifacts
     .. autofunction:: directional_derivative
+    .. autofunction:: drop_page_cache
     .. autofunction:: filter
     .. autofunction:: gaussian_filter
     .. autofunction:: highpass_filter
@@ -408,9 +406,6 @@ Deprecated
     :noindex:
 
     .. autofunction:: apply_sortingview_curation
-    .. autoclass:: CurationSorting
-    .. autoclass:: MergeUnitsSorting
-    .. autoclass:: SplitUnitSorting
 
 
 spikeinterface.generation
@@ -423,7 +418,6 @@ Core
 
     .. autofunction:: generate_recording
     .. autofunction:: generate_sorting
-    .. autofunction:: generate_snippets
     .. autofunction:: generate_templates
     .. autofunction:: generate_recording_by_size
     .. autofunction:: generate_ground_truth_recording
@@ -447,7 +441,7 @@ Drift
     .. autofunction:: generate_displacement_vector
     .. autofunction:: make_one_displacement_vector
     .. autofunction:: make_linear_displacement
-    .. autofunction:: move_dense_templates
+    .. autofunction:: move_all_dense_templates_by_displacement
     .. autofunction:: interpolate_templates
     .. autoclass:: DriftingTemplates
     .. autoclass:: InjectDriftingTemplatesRecording
@@ -462,7 +456,6 @@ Hybrid
     .. autofunction:: estimate_templates_from_recording
     .. autofunction:: select_templates
     .. autofunction:: scale_template_to_range
-    .. autofunction:: relocate_templates
     .. autofunction:: fetch_template_object_from_database
     .. autofunction:: fetch_templates_database_info
     .. autofunction:: list_available_datasets_in_template_database

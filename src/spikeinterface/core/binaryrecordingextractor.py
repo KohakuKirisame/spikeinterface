@@ -26,8 +26,9 @@ class BinaryRecordingExtractor(BaseRecording):
         The dtype of the binary file
     time_axis : int, default: 0
         The axis of the time dimension
-    t_starts : None or list of float, default: None
-        Times in seconds of the first sample for each segment
+    t_starts : None or list of float or None, default: None
+        Times in seconds of the first sample for each segment. An entry is None for a segment
+        without a start time.
     channel_ids : list, default: None
         A list of channel ids
     file_offset : int, default: 0
@@ -39,7 +40,8 @@ class BinaryRecordingExtractor(BaseRecording):
     is_filtered : bool or None, default: None
         If True, the recording is assumed to be filtered. If None, is_filtered is not set.
     file_timestamps_paths : str or Path or list, default: None
-        Path to the binary file containing timestamps for each segment. If None, timestamps are not loaded
+        Path to the binary file containing timestamps for each segment. If None, timestamps are not loaded.
+        In a list, an entry is None for a segment without timestamps.
 
     Notes
     -----
@@ -57,14 +59,14 @@ class BinaryRecordingExtractor(BaseRecording):
         sampling_frequency: float,
         dtype: str | np.dtype,
         num_channels: int | None = None,
-        t_starts: list[float] | None = None,
+        t_starts: list[float | None] | None = None,
         channel_ids: list[str | int] | None = None,
         time_axis: int = 0,
         file_offset: int = 0,
         gain_to_uV: float | np.ndarray | None = None,
         offset_to_uV: float | np.ndarray | None = None,
         is_filtered: bool | None = None,
-        file_timestamps_paths: str | Path | list[str | Path] | None = None,
+        file_timestamps_paths: str | Path | list[str | Path | None] | None = None,
     ):
 
         if channel_ids is None:
@@ -83,11 +85,11 @@ class BinaryRecordingExtractor(BaseRecording):
 
         if t_starts is not None:
             assert len(t_starts) == len(file_path_list), "t_starts must be a list of the same size as file_paths"
-            t_starts = [float(t_start) for t_start in t_starts]
+            t_starts = [None if t_start is None else float(t_start) for t_start in t_starts]
 
         if file_timestamps_paths is not None:
             if isinstance(file_timestamps_paths, list):
-                file_timestamps_paths = [Path(p) for p in file_timestamps_paths]
+                file_timestamps_paths = [None if p is None else Path(p) for p in file_timestamps_paths]
             else:
                 file_timestamps_paths = [Path(file_timestamps_paths)]
 
@@ -137,7 +139,9 @@ class BinaryRecordingExtractor(BaseRecording):
             "offset_to_uV": offset_to_uV,
             "is_filtered": is_filtered,
             "file_timestamps_paths": (
-                [str(Path(e).absolute()) for e in file_timestamps_paths] if file_timestamps_paths is not None else None
+                [None if e is None else str(Path(e).absolute()) for e in file_timestamps_paths]
+                if file_timestamps_paths is not None
+                else None
             ),
         }
 
@@ -226,6 +230,8 @@ class BinaryRecordingSegment(BaseRecordingSegment):
         end_frame: int | None = None,
         channel_indices: list | None = None,
     ) -> np.ndarray:
+        if self.time_axis == 1:
+            return self._get_traces_channel_major(start_frame, end_frame, channel_indices)
 
         # Calculate byte offsets for start and end frames
         start_byte = self.file_offset + start_frame * self.bytes_per_sample
@@ -247,10 +253,7 @@ class BinaryRecordingSegment(BaseRecordingSegment):
 
         # Create a numpy array using the mmap object as the buffer
         # Note that the shape must be recalculated based on the new data chunk
-        if self.time_axis == 0:
-            shape = ((end_frame - start_frame), self.num_channels)
-        else:
-            shape = (self.num_channels, (end_frame - start_frame))
+        shape = ((end_frame - start_frame), self.num_channels)
 
         # Now the entire array should correspond to the data between start_frame and end_frame, so we can use it directly
         traces = np.ndarray(
@@ -260,11 +263,28 @@ class BinaryRecordingSegment(BaseRecordingSegment):
             offset=start_offset,
         )
 
-        if self.time_axis == 1:
-            traces = traces.T
-
         if channel_indices is not None:
             traces = traces[:, channel_indices]
+
+        return traces
+
+    def _get_traces_channel_major(self, start_frame, end_frame, channel_indices):
+        # With time_axis=1 each channel is stored contiguously, so a time window is one block per channel
+        # and not a single contiguous block: map each channel's block separately
+        num_frames = end_frame - start_frame
+        channel_indices = np.arange(self.num_channels)[slice(None) if channel_indices is None else channel_indices]
+        traces = np.empty((num_frames, channel_indices.size), dtype=self.dtype)
+        if num_frames == 0:
+            return traces
+
+        itemsize = self.dtype.itemsize
+        for i, channel_index in enumerate(channel_indices):
+            start_byte = self.file_offset + (channel_index * self.num_samples + start_frame) * itemsize
+            memmap_offset, start_offset = divmod(start_byte, mmap.ALLOCATIONGRANULARITY)
+            memmap_offset *= mmap.ALLOCATIONGRANULARITY
+            length = start_offset + num_frames * itemsize
+            memmap_obj = mmap.mmap(self.file.fileno(), length=length, access=mmap.ACCESS_READ, offset=memmap_offset)
+            traces[:, i] = np.frombuffer(memmap_obj, dtype=self.dtype, count=num_frames, offset=start_offset)
 
         return traces
 
@@ -281,7 +301,7 @@ class BinaryRecordingSegment(BaseRecordingSegment):
             try:
                 self._time_vector._mmap.close()  # Close the underlying mmap object
                 del self._time_vector
-            except Exception as e:
+            except Exception:
                 pass
 
 

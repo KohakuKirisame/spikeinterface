@@ -5,7 +5,6 @@ from spikeinterface.core.core_tools import define_function_handling_dict_from_cl
 
 
 class DirectionalDerivativeRecording(BasePreprocessor):
-
     def __init__(
         self,
         recording: BaseRecording,
@@ -129,6 +128,9 @@ class DirectionalDerivativeRecordingSegment(BasePreprocessorSegment):
                 column_traces -= column_traces.mean(axis=1, keepdims=True)
 
             derivative_traces[:, chans_in_column] = column_traces
+
+        if channel_indices is not None:
+            derivative_traces = derivative_traces[:, channel_indices]
 
         return derivative_traces
 

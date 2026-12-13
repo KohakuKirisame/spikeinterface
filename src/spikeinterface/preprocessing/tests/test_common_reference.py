@@ -1,4 +1,3 @@
-import operator
 import pytest
 
 from spikeinterface.core import generate_recording, NumpyRecording
@@ -6,7 +5,6 @@ from spikeinterface.core import generate_recording, NumpyRecording
 from spikeinterface.preprocessing import common_reference
 
 import numpy as np
-from tqdm import trange
 
 
 def _generate_test_recording():
@@ -244,7 +242,7 @@ def test_min_local_radius():
     # remove closest channel to first channel
     recording = recording.remove_channels(recording.channel_ids[1:5])
     with pytest.warns(UserWarning):
-        recording_local_car = common_reference(
+        _ = common_reference(
             recording, reference="local", local_radius=(60, 150), operator="average", min_local_neighbors=5
         )
 
@@ -323,6 +321,16 @@ def test_local_car_vs_cmr_performance():
     print(f"Local CMR time: {cmr_time:.4f} seconds")
     print(f"Local CAR time: {car_time:.4f} seconds")
     assert car_time < cmr_time
+
+
+@pytest.mark.parametrize("dtype", ["int16", "float32"])
+def test_common_reference_median_matches_np_median(dtype):
+    x = np.random.default_rng(0).normal(0, 20, (3000, 64)).astype(dtype)
+    recording = NumpyRecording(x, 30000.0)
+    expected = x - np.median(x, axis=1, keepdims=True)
+    if dtype == "int16":
+        expected = np.round(expected)
+    np.testing.assert_array_equal(common_reference(recording).get_traces(), expected.astype(dtype))
 
 
 if __name__ == "__main__":
